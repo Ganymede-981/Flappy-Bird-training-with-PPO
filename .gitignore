@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Checkpoints — the pretrained model IS committed; generated run files are not
+checkpoints/run_*/
+checkpoints/ppo_ckpt_*.pth
+checkpoints/*_final.pth
+checkpoints/*_curves.png
+
+# Output plots / recordings
+eval_results.png
+flappy_agent.gif
+*.gif
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,6 @@
+flappy-bird-gymnasium
+gymnasium
+torch
+numpy
+matplotlib
+pillow
