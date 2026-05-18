@@ -1,28 +1,8 @@
-"""
-envs/vec_env.py
-----------------
-Subprocess-based vectorised environment.
-
-The worker function must live at module level so it is importable by
-the subprocess (required for the 'spawn' start method used on Windows
-and macOS).  Do NOT nest it inside a class or function.
-
-Cross-platform start method
-----------------------------
-- Linux / Kaggle : 'fork'  (fast, inherits globals)
-- Windows / macOS: 'spawn' (safe, requires picklable callables)
-
-We auto-detect via platform.system() and fall back gracefully.
-"""
-
 import multiprocessing as mp
 import platform
 import numpy as np
 
-
-# ── Worker (must be module-level for picklability) ─────────────────────────────
 def worker(remote, parent_remote, env_fn):
-    """Sub-process worker: receives commands over a Pipe and steps its env."""
     parent_remote.close()
     env = env_fn()
     while True:
@@ -40,21 +20,10 @@ def worker(remote, parent_remote, env_fn):
             env.close()
             break
 
-
-# ── Vectorised environment ─────────────────────────────────────────────────────
 class SubprocVecEnv:
-    """
-    Run N environments in parallel worker processes.
-
-    Parameters
-    ----------
-    env_fns : list of zero-argument callables, each returning a gym.Env.
-    """
-
     def __init__(self, env_fns):
         n = len(env_fns)
 
-        # Choose start method based on OS
         start_method = "fork" if platform.system() == "Linux" else "spawn"
         ctx = mp.get_context(start_method)
 

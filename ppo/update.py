@@ -1,12 +1,3 @@
-"""
-ppo/update.py
--------------
-PPO clipped-objective update step.
-
-Reference: Schulman et al., "Proximal Policy Optimization Algorithms",
-arXiv:1707.06347.
-"""
-
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -25,17 +16,6 @@ def ppo_update(
     lr:       float,
     ent_coef: float = C.ENT_COEF,
 ):
-    """
-    Run PPO_EPOCHS gradient steps over the rollout buffer in random mini-batches.
-
-    Early-stops an epoch if mean approximate KL exceeds TARGET_KL to prevent
-    destructively large policy updates.
-
-    Returns
-    -------
-    (mean_policy_loss, mean_value_loss, mean_entropy, mean_kl)
-    """
-    # Flatten (T, N, ...) → (T*N, ...)
     B = obs_buf.shape[0] * obs_buf.shape[1]
     obs      = torch.tensor(obs_buf.reshape(B, -1),  dtype=torch.float32, device=C.DEVICE)
     acts     = torch.tensor(act_buf.flatten(),        dtype=torch.long,    device=C.DEVICE)
@@ -43,10 +23,8 @@ def ppo_update(
     adv      = torch.tensor(adv_buf.flatten(),        dtype=torch.float32, device=C.DEVICE)
     ret      = torch.tensor(ret_buf.flatten(),        dtype=torch.float32, device=C.DEVICE)
 
-    # Normalise advantages — reduces gradient variance substantially
     adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
-    # Set learning rate for this update
     for pg in optimizer.param_groups:
         pg["lr"] = lr
 
@@ -64,7 +42,7 @@ def ppo_update(
             logp_new     = dist.log_prob(acts[mb])
             entropy      = dist.entropy().mean()
 
-            ratio   = (logp_new - logp_old[mb]).exp()          # pi_new / pi_old
+            ratio   = (logp_new - logp_old[mb]).exp()
             clipped = torch.clamp(ratio, 1 - C.CLIP_EPS, 1 + C.CLIP_EPS)
             p_loss  = -torch.min(ratio * adv[mb], clipped * adv[mb]).mean()
             v_loss  = F.mse_loss(value, ret[mb])
@@ -83,7 +61,6 @@ def ppo_update(
             entropies.append(entropy.item())
             kls.append(kl)
 
-        # Early stop if KL too large
         if kls and np.mean(kls) > C.TARGET_KL:
             break
 

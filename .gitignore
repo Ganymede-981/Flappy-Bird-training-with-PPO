@@ -12,7 +12,7 @@ build/
 venv/
 env/
 
-# Checkpoints — the pretrained model IS committed; generated run files are not
+# Checkpoints
 checkpoints/run_*/
 checkpoints/ppo_ckpt_*.pth
 checkpoints/*_final.pth

@@ -1,26 +1,3 @@
-"""
-evaluate.py
------------
-Visualise and benchmark a trained Flappy Bird PPO agent.
-
-Usage
------
-    python evaluate.py                               # render 5 episodes
-    python evaluate.py --model checkpoints/flappy_ppo_best.pth
-    python evaluate.py --episodes 20 --no-render     # headless benchmark
-    python evaluate.py --deterministic               # greedy policy
-    python evaluate.py --fps 20                      # slow-motion
-    python evaluate.py --record                      # save GIF
-
-Notes
------
-- Frame-skip is DISABLED by default (skip=0).  flappy-bird-gymnasium >= 0.4.0
-  freezes observations when SkipFrame is applied in the main process.
-  The agent was trained with skip=3 inside worker subprocesses, where the
-  bug does not occur.  Locally, skip=0 gives correct, live observations.
-- The trained model scores ~100 pipes on average without frame-skip.
-"""
-
 import argparse
 import sys
 import time
@@ -29,55 +6,44 @@ from pathlib import Path
 import numpy as np
 import torch
 
-# ──────────────────────────────────────────────────────────────────────────────
-# CLI
-# ──────────────────────────────────────────────────────────────────────────────
 def parse_args():
     p = argparse.ArgumentParser(description="Evaluate / visualise Flappy Bird PPO agent")
-    p.add_argument("--model",         default="checkpoints/flappy_ppo_best.pth",
-                   help="Path to .pth checkpoint (state-dict or full checkpoint dict)")
-    p.add_argument("--episodes",      type=int, default=5)
-    p.add_argument("--no-render",     action="store_true",
-                   help="Headless mode — no pygame window")
-    p.add_argument("--deterministic", action="store_true",
-                   help="Greedy argmax policy (usually higher scores)")
-    p.add_argument("--fps",           type=int, default=60,
-                   help="Rendering FPS (lower = slower / easier to watch)")
-    p.add_argument("--record",        action="store_true",
-                   help="Capture frames and save as flappy_agent.gif (needs pillow)")
-    p.add_argument("--seed",          type=int, default=777)
-    p.add_argument("--frame-skip",    type=int, default=0,
-                   help="Frame-skip (default 0 — see module docstring)")
+    p.add_argument("--model", default="checkpoints/flappy_ppo_best.pth", help="Path to .pth checkpoint (state-dict or full checkpoint dict)")
+    p.add_argument("--episodes", type=int, default=5)
+    p.add_argument("--no-render", action="store_true", help="Headless mode - no pygame window")
+    p.add_argument("--deterministic", action="store_true", help="Greedy argmax policy (usually higher scores)")
+    p.add_argument("--fps", type=int, default=60, help="Rendering FPS (lower = slower / easier to watch)")
+    p.add_argument("--record", action="store_true", help="Capture frames and save as flappy_agent.gif (needs pillow)")
+    p.add_argument("--seed", type=int, default=777)
+    p.add_argument("--frame-skip", type=int, default=0, help="Frame-skip (default 0, see docstring)")
     return p.parse_args()
 
 
 def main():
     args = parse_args()
 
-    MODEL_PATH    = Path(args.model)
-    FRAME_SKIP    = args.frame_skip
-    RENDER_MODE   = None if args.no_render else "human"
+    MODEL_PATH = Path(args.model)
+    FRAME_SKIP = args.frame_skip
+    RENDER_MODE = None if args.no_render else "human"
     DETERMINISTIC = args.deterministic
 
-    # ── Device ────────────────────────────────────────────────────────────────
     import config as C
     DEVICE = C.DEVICE
 
-    print(f"[info] Device      : {DEVICE}")
-    print(f"[info] Model       : {MODEL_PATH}")
-    print(f"[info] Episodes    : {args.episodes}")
-    print(f"[info] Policy      : {'deterministic' if DETERMINISTIC else 'stochastic'}")
-    print(f"[info] Render      : {not args.no_render}")
-    print(f"[info] Frame-skip  : {FRAME_SKIP} ({'DISABLED' if FRAME_SKIP == 0 else 'ACTIVE'})")
+    print(f"Device: {DEVICE}")
+    print(f"Model: {MODEL_PATH}")
+    print(f"Episodes: {args.episodes}")
+    print(f"Policy: {'deterministic' if DETERMINISTIC else 'stochastic'}")
+    print(f"Render: {not args.no_render}")
+    print(f"Frame-skip: {FRAME_SKIP} ({'DISABLED' if FRAME_SKIP == 0 else 'ACTIVE'})")
     if FRAME_SKIP > 0:
-        print("  [!] WARNING: frame-skip > 0 may freeze observations in")
-        print("  [!] flappy-bird-gymnasium >= 0.4.0.  Use default (0) locally.")
+        print("WARNING: frame-skip > 0 may freeze observations in")
+        print("flappy-bird-gymnasium >= 0.4.0.  Use default (0) locally.")
     print()
 
-    # ── Environment imports ────────────────────────────────────────────────────
     try:
         import gymnasium as gym
-        import flappy_bird_gymnasium  # noqa — registers FlappyBird-v0
+        import flappy_bird_gymnasium 
     except ImportError:
         sys.exit("ERROR: pip install flappy-bird-gymnasium gymnasium")
 
@@ -91,31 +57,27 @@ def main():
         env.reset(seed=seed)
         return env
 
-    # ── Probe dims ─────────────────────────────────────────────────────────────
     _env = make_env(seed=0)
     OBS_DIM   = _env.observation_space.shape[0]
     N_ACTIONS = _env.action_space.n
     _env.close()
-    print(f"[info] OBS_DIM={OBS_DIM}  N_ACTIONS={N_ACTIONS}")
+    print(f"OBS_DIM={OBS_DIM}  N_ACTIONS={N_ACTIONS}")
 
-    # ── Load model ─────────────────────────────────────────────────────────────
     if not MODEL_PATH.exists():
         sys.exit(f"ERROR: checkpoint not found: {MODEL_PATH}")
 
     raw = torch.load(MODEL_PATH, map_location=DEVICE, weights_only=False)
     if isinstance(raw, dict) and "model" in raw:
         state_dict = raw["model"]
-        print(f"[info] Full checkpoint — step={raw.get('step','?')}  "
-              f"best_mean={raw.get('best_mean','?')}")
+        print(f"Full checkpoint - step={raw.get('step','?')} best_mean={raw.get('best_mean','?')}")
     else:
         state_dict = raw
 
     model = ActorCritic(OBS_DIM, N_ACTIONS).to(DEVICE)
     model.load_state_dict(state_dict)
     model.eval()
-    print(f"[info] Params: {sum(p.numel() for p in model.parameters()):,}\n")
+    print(f"Params: {sum(p.numel() for p in model.parameters()):,}\n")
 
-    # ── Frame recorder ─────────────────────────────────────────────────────────
     frames = []
 
     def maybe_grab_frame():
@@ -130,13 +92,10 @@ def main():
         except Exception:
             pass
 
-    # ── Run episodes ───────────────────────────────────────────────────────────
     scores, step_counts, ep_times = [], [], []
     env = make_env(seed=args.seed, render_mode=RENDER_MODE)
 
-    print("=" * 62)
-    print(f"  {'Ep':>4}  {'Score':>6}  {'Steps':>7}  {'Time':>7}  Value@start")
-    print("=" * 62)
+    print(f"{'Ep':>4} {'Score':>6} {'Steps':>7} {'Time':>7} Value@start")
 
     frame_period = 1.0 / args.fps
 
@@ -177,26 +136,21 @@ def main():
 
     env.close()
 
-    # ── Summary ────────────────────────────────────────────────────────────────
-    print("=" * 62)
-    print(f"  Episodes   : {args.episodes}")
-    print(f"  Mean score : {np.mean(scores):.2f}")
-    print(f"  Std  score : {np.std(scores):.2f}")
-    print(f"  Max  score : {int(np.max(scores))}")
-    print(f"  Min  score : {int(np.min(scores))}")
-    print(f"  Mean steps : {np.mean(step_counts):.0f}")
-    print(f"  Mean time  : {np.mean(ep_times):.1f}s / episode")
-    print("=" * 62)
+    print(f"Episodes : {args.episodes}")
+    print(f"Mean score : {np.mean(scores):.2f}")
+    print(f"Std score : {np.std(scores):.2f}")
+    print(f"Max score : {int(np.max(scores))}")
+    print(f"Min score : {int(np.min(scores))}")
+    print(f"Mean steps : {np.mean(step_counts):.0f}")
+    print(f"Mean time : {np.mean(ep_times):.1f}s / episode")
 
-    # ── Score plot ─────────────────────────────────────────────────────────────
     try:
         import matplotlib.pyplot as plt
 
         fig, axes = plt.subplots(1, 2, figsize=(11, 4))
         fig.suptitle(
-            f"Flappy Bird PPO — {args.episodes} test episodes\n"
-            f"model: {MODEL_PATH.name}  |  "
-            f"policy: {'deterministic' if DETERMINISTIC else 'stochastic'}",
+            f"{args.episodes} test episodes\n"
+            f"model: {MODEL_PATH.name} | policy: {'deterministic' if DETERMINISTIC else 'stochastic'}",
             fontsize=11,
         )
 
@@ -218,12 +172,10 @@ def main():
         plt.tight_layout()
         out = Path("eval_results.png")
         plt.savefig(out, dpi=130)
-        print(f"\n[info] Plot saved -> {out.resolve()}")
+        print(f"Plot saved {out.resolve()}")
         plt.show()
     except ImportError:
-        print("[warn] matplotlib not installed — skipping plot.")
-
-    # ── GIF export ─────────────────────────────────────────────────────────────
+        print("matplotlib not installed, skipping plot.")
     if args.record and frames:
         try:
             from PIL import Image
@@ -234,7 +186,7 @@ def main():
             pil = pil[::step_gif]
             pil[0].save(gif, save_all=True, append_images=pil[1:],
                         loop=0, duration=int(1000 / args.fps))
-            print(f"[info] GIF saved -> {gif.resolve()}  ({len(pil)} frames)")
+            print(f"GIF saved {gif.resolve()} ({len(pil)} frames)")
         except ImportError:
             print("[warn] pip install pillow  for GIF export")
         except Exception as e:
